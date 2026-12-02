@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>눈치게임</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+  <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}</style>
+</head>
+<body>
+  <div class="app"><section class="screen" id="screen"></section></div>
+
+  <div class="overlay" id="adOverlay" hidden role="dialog" aria-modal="true" aria-label="광고">
+    <div class="ad">
+      <div class="label center">개발용 가짜 광고</div>
+      <div class="screen-box">토스 앱에서는 실제 광고가 나와요</div>
+      <div class="count" id="adCount">3</div>
+      <button class="btn" id="adDone" disabled>보상 받기</button>
+    </div>
+  </div>
+  <div class="toast" id="toast" hidden role="status"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
