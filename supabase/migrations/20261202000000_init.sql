@@ -1,7 +1,6 @@
--- 눈치게임 스키마 (전용 스키마 nunchi)
--- 다른 앱과 같은 Supabase 프로젝트를 써도 충돌하지 않도록, 모든 테이블과 함수를 nunchi 스키마에 둡니다.
+-- 눈치게임 스키마 (게임 전용 Supabase 프로젝트용, public 스키마)
 -- Supabase 대시보드 → SQL Editor 에 통째로 붙여넣고 Run 하면 됩니다. 여러 번 실행해도 안전합니다.
--- 실행 후: Project Settings → Data API → Exposed schemas 에 nunchi 를 추가하세요.
+-- 주의: public 스키마 함수의 실행 권한을 정리하므로, 다른 앱과 같이 쓰는 프로젝트에는 실행하지 마세요.
 --
 -- 구조
 --   · 2시간마다 한 판 (KST 0, 2, 4, … 22시 정각 마감)
@@ -16,16 +15,9 @@
 
 create extension if not exists pg_cron;
 
-create schema if not exists nunchi;
--- 로그인한 사용자는 이 스키마의 RPC 함수만 부를 수 있음 (테이블 직접 접근 불가)
-revoke all on schema nunchi from public, anon;
-grant usage on schema nunchi to authenticated;
--- 이 스키마에 새로 만드는 함수는 기본적으로 아무도 실행할 수 없게
-alter default privileges in schema nunchi revoke execute on functions from public;
-
 -- ───────────────────────── 테이블 ─────────────────────────
 
-create table if not exists nunchi.profiles (
+create table if not exists public.profiles (
   id               uuid primary key default gen_random_uuid(),
   toss_hash        text not null unique,          -- 앱인토스 User.getAnonymousKey() 의 hash
   auth_uid         uuid unique,                   -- Supabase 익명 로그인 uid
@@ -44,9 +36,9 @@ create table if not exists nunchi.profiles (
   created_at       timestamptz not null default now()
 );
 
-create table if not exists nunchi.picks (
+create table if not exists public.picks (
   round_id      bigint   not null,
-  profile_id    uuid     not null references nunchi.profiles(id) on delete cascade,
+  profile_id    uuid     not null references public.profiles(id) on delete cascade,
   number        smallint not null check (number between 1 and 50),
   room_no       int,
   result        text check (result in ('win', 'live', 'out')),
@@ -57,9 +49,9 @@ create table if not exists nunchi.picks (
   created_at    timestamptz not null default now(),
   primary key (round_id, profile_id)
 );
-create index if not exists picks_profile_round on nunchi.picks (profile_id, round_id desc);
+create index if not exists picks_profile_round on public.picks (profile_id, round_id desc);
 
-create table if not exists nunchi.room_results (
+create table if not exists public.room_results (
   round_id  bigint   not null,
   room_no   int      not null,
   size      int      not null,
@@ -70,26 +62,26 @@ create table if not exists nunchi.room_results (
   primary key (round_id, room_no)
 );
 
-create table if not exists nunchi.settled_rounds (
+create table if not exists public.settled_rounds (
   round_id    bigint primary key,
   players     int not null,
   rooms       int not null,
   settled_at  timestamptz not null default now()
 );
 
-create table if not exists nunchi.coin_ledger (
+create table if not exists public.coin_ledger (
   id          bigserial primary key,
-  profile_id  uuid not null references nunchi.profiles(id) on delete cascade,
+  profile_id  uuid not null references public.profiles(id) on delete cascade,
   amount      int  not null,
   reason      text not null,          -- round / box / double / restore / convert / refund
   round_id    bigint,
   created_at  timestamptz not null default now()
 );
-create index if not exists coin_ledger_profile on nunchi.coin_ledger (profile_id, created_at desc);
+create index if not exists coin_ledger_profile on public.coin_ledger (profile_id, created_at desc);
 
-create table if not exists nunchi.conversions (
+create table if not exists public.conversions (
   id          uuid primary key default gen_random_uuid(),
-  profile_id  uuid not null references nunchi.profiles(id) on delete cascade,
+  profile_id  uuid not null references public.profiles(id) on delete cascade,
   amount      int  not null,
   status      text not null default 'pending' check (status in ('pending', 'granted', 'failed')),
   toss_key    text,
@@ -99,24 +91,24 @@ create table if not exists nunchi.conversions (
 );
 
 -- 클라이언트는 테이블에 직접 접근할 수 없음 (RPC 함수로만)
-alter table nunchi.profiles       enable row level security;
-alter table nunchi.picks          enable row level security;
-alter table nunchi.room_results   enable row level security;
-alter table nunchi.settled_rounds enable row level security;
-alter table nunchi.coin_ledger    enable row level security;
-alter table nunchi.conversions    enable row level security;
-revoke all on nunchi.profiles, nunchi.picks, nunchi.room_results, nunchi.settled_rounds,
-              nunchi.coin_ledger, nunchi.conversions from anon, authenticated;
+alter table public.profiles       enable row level security;
+alter table public.picks          enable row level security;
+alter table public.room_results   enable row level security;
+alter table public.settled_rounds enable row level security;
+alter table public.coin_ledger    enable row level security;
+alter table public.conversions    enable row level security;
+revoke all on public.profiles, public.picks, public.room_results, public.settled_rounds,
+              public.coin_ledger, public.conversions from anon, authenticated;
 
 -- ───────────────────────── 시간 도우미 ─────────────────────────
 
 -- 회차 번호: KST 기준 2시간 단위. 회차 r 은 (r*7200 - 32400) epoch 초에 시작
-create or replace function nunchi.kst_round(ts timestamptz default now())
+create or replace function public.kst_round(ts timestamptz default now())
 returns bigint language sql stable as $$
   select floor((extract(epoch from ts) + 32400) / 7200)::bigint
 $$;
 
-create or replace function nunchi.round_day(r bigint)
+create or replace function public.round_day(r bigint)
 returns date language sql immutable as $$
   select (to_timestamp(r * 7200 - 32400) at time zone 'Asia/Seoul')::date
 $$;
@@ -124,11 +116,11 @@ $$;
 -- ───────────────────────── 내부 함수 ─────────────────────────
 
 -- 내 프로필 (행 잠금) + 날짜가 바뀌어 연속 기록이 끊겼는지 반영
-create or replace function nunchi._me_locked()
-returns nunchi.profiles
-language plpgsql security definer set search_path = nunchi as $$
+create or replace function public._me_locked()
+returns public.profiles
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
+  p public.profiles;
   today date := round_day(kst_round());
 begin
   select * into p from profiles where auth_uid = auth.uid() for update;
@@ -150,9 +142,9 @@ begin
 end $$;
 
 -- 한 판 정산: 방 배정 → 결과 계산 → 코인 지급
-create or replace function nunchi.settle_round(p_round bigint)
+create or replace function public.settle_round(p_round bigint)
 returns void
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
   n int;
   rooms int;
@@ -224,9 +216,9 @@ begin
 end $$;
 
 -- 끝난 판 중 아직 정산 안 된 판을 모두 정산 (마감 후 1분 여유)
-create or replace function nunchi.settle_due_rounds()
+create or replace function public.settle_due_rounds()
 returns int
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
   r bigint;
   done int := 0;
@@ -244,9 +236,9 @@ begin
 end $$;
 
 -- 오래된 데이터 정리 (무료 플랜 500MB 안에서 버티기)
-create or replace function nunchi.cleanup_old_data()
+create or replace function public.cleanup_old_data()
 returns void
-language sql security definer set search_path = nunchi as $$
+language sql security definer set search_path = public as $$
   delete from picks          where round_id < kst_round(now() - interval '35 days');
   delete from room_results   where round_id < kst_round(now() - interval '35 days');
   delete from settled_rounds where round_id < kst_round(now() - interval '90 days');
@@ -256,9 +248,9 @@ $$;
 -- ───────────────────────── 클라이언트용 RPC ─────────────────────────
 
 -- 로그인: 익명 세션(auth.uid)과 토스 사용자 hash 를 연결
-create or replace function nunchi.link_account(p_hash text)
+create or replace function public.link_account(p_hash text)
 returns void
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'not_authenticated'; end if;
@@ -271,11 +263,11 @@ begin
 end $$;
 
 -- 화면에 필요한 상태를 한 번에
-create or replace function nunchi.get_state()
+create or replace function public.get_state()
 returns jsonb
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
+  p public.profiles;
   r bigint := kst_round();
 begin
   p := _me_locked();
@@ -313,11 +305,11 @@ begin
 end $$;
 
 -- 숫자 제출 (판마다 한 번, 변경 불가)
-create or replace function nunchi.submit_pick(p_number int)
+create or replace function public.submit_pick(p_number int)
 returns jsonb
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
+  p public.profiles;
   r bigint := kst_round();
   d date := round_day(kst_round());
   bonus int := 0;
@@ -339,11 +331,11 @@ begin
 end $$;
 
 -- 코인 상자 (광고 시청 후, 판마다 한 번)
-create or replace function nunchi.open_box()
+create or replace function public.open_box()
 returns int
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
+  p public.profiles;
   r bigint := kst_round();
   roll double precision := random();
   amt int;
@@ -359,10 +351,10 @@ begin
 end $$;
 
 -- 1등 보상 한 번 더 (광고 시청 후, 최근 하루 안의 1등만)
-create or replace function nunchi.double_win(p_round bigint)
+create or replace function public.double_win(p_round bigint)
 returns void
-language plpgsql security definer set search_path = nunchi as $$
-declare p nunchi.profiles;
+language plpgsql security definer set search_path = public as $$
+declare p public.profiles;
 begin
   p := _me_locked();
   update picks pk set doubled = true
@@ -375,10 +367,10 @@ begin
 end $$;
 
 -- 끊긴 연속 기록 되살리기 (광고 시청 후, 끊긴 다음 날 하루 동안)
-create or replace function nunchi.restore_streak()
+create or replace function public.restore_streak()
 returns int
-language plpgsql security definer set search_path = nunchi as $$
-declare p nunchi.profiles;
+language plpgsql security definer set search_path = public as $$
+declare p public.profiles;
 begin
   p := _me_locked();
   if p.pending_restore <= 0 then raise exception 'restore_unavailable'; end if;
@@ -387,19 +379,19 @@ begin
 end $$;
 
 -- 결과 화면을 봤다고 표시
-create or replace function nunchi.mark_seen(p_round bigint)
+create or replace function public.mark_seen(p_round bigint)
 returns void
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 begin
   update profiles set last_seen_round = greatest(last_seen_round, p_round) where auth_uid = auth.uid();
 end $$;
 
 -- 토스포인트 전환 1단계: 코인을 먼저 빼고 전환 요청을 만든다
-create or replace function nunchi.begin_conversion()
+create or replace function public.begin_conversion()
 returns jsonb
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
+  p public.profiles;
   amt int;
   cid uuid;
 begin
@@ -417,12 +409,12 @@ begin
 end $$;
 
 -- 토스포인트 전환 2단계: 지급 결과 기록. 실패하면 코인을 돌려준다 (하루 3번까지)
-create or replace function nunchi.finish_conversion(p_id uuid, p_ok boolean, p_key text default null, p_error text default null)
+create or replace function public.finish_conversion(p_id uuid, p_ok boolean, p_key text default null, p_error text default null)
 returns void
-language plpgsql security definer set search_path = nunchi as $$
+language plpgsql security definer set search_path = public as $$
 declare
-  p nunchi.profiles;
-  c nunchi.conversions;
+  p public.profiles;
+  c public.conversions;
 begin
   p := _me_locked();
   select * into c from conversions where id = p_id and profile_id = p.id and status = 'pending' for update;
@@ -443,22 +435,22 @@ end $$;
 
 -- ───────────────────────── 권한 ─────────────────────────
 
--- 이 스키마의 함수만 잠근다 (다른 앱의 public 함수는 건드리지 않음)
-revoke execute on all functions in schema nunchi from public, anon, authenticated;
+-- 아래 목록의 RPC 함수만 로그인한 사용자가 부를 수 있게
+revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
-  nunchi.link_account(text),
-  nunchi.get_state(),
-  nunchi.submit_pick(int),
-  nunchi.open_box(),
-  nunchi.double_win(bigint),
-  nunchi.restore_streak(),
-  nunchi.mark_seen(bigint),
-  nunchi.begin_conversion(),
-  nunchi.finish_conversion(uuid, boolean, text, text)
+  public.link_account(text),
+  public.get_state(),
+  public.submit_pick(int),
+  public.open_box(),
+  public.double_win(bigint),
+  public.restore_streak(),
+  public.mark_seen(bigint),
+  public.begin_conversion(),
+  public.finish_conversion(uuid, boolean, text, text)
 to authenticated;
 
 -- ───────────────────────── 예약 작업 ─────────────────────────
 
 select cron.unschedule(jobname) from cron.job where jobname in ('nunchi-settle', 'nunchi-cleanup');
-select cron.schedule('nunchi-settle',  '* * * * *',  $$select nunchi.settle_due_rounds()$$);
-select cron.schedule('nunchi-cleanup', '30 19 * * *', $$select nunchi.cleanup_old_data()$$);  -- 매일 KST 04:30
+select cron.schedule('nunchi-settle',  '* * * * *',  $$select public.settle_due_rounds()$$);
+select cron.schedule('nunchi-cleanup', '30 19 * * *', $$select public.cleanup_old_data()$$);  -- 매일 KST 04:30

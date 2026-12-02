@@ -15,7 +15,7 @@ src/api.ts               Supabase RPC 호출
 src/toss.ts              앱인토스 SDK (사용자 키, 보상형 광고, 토스포인트 지급)
 src/styles.css           스타일
 src/sprites.ts           병아리 마스코트, 컬러 아이콘 SVG
-supabase/migrations/     DB 스키마(nunchi) + 게임 로직 + 예약 작업 (SQL 한 파일)
+supabase/migrations/     DB 스키마 + 게임 로직 + 예약 작업 (SQL 한 파일)
 ```
 
 ## 게임 규칙 (서버가 판정)
@@ -30,7 +30,7 @@ supabase/migrations/     DB 스키마(nunchi) + 게임 로직 + 예약 작업 (S
 | 작은 방 | 방 인원 10명 미만이면 참여 보상만 (혼자 있는 방 = 무조건 1등 방지) |
 | 전환 | 100코인 = 토스포인트 100원 |
 
-규칙 값은 `supabase/migrations/…_nunchi.sql`과 `src/main.ts`의 `R` 상수 두 곳에 있으니 함께 바꾸세요.
+규칙 값은 `supabase/migrations/…_init.sql`과 `src/main.ts`의 `R` 상수 두 곳에 있으니 함께 바꾸세요.
 
 ## 로그인과 돈이 오가는 흐름
 
@@ -45,28 +45,13 @@ supabase/migrations/     DB 스키마(nunchi) + 게임 로직 + 예약 작업 (S
 
 ## Supabase 설정
 
-모든 테이블과 함수는 전용 스키마 **`nunchi`** 에 들어갑니다. 다른 앱이 쓰는 프로젝트에 넣어도 `public` 스키마의 테이블·함수·권한은 건드리지 않습니다.
+게임 전용 Supabase 프로젝트를 새로 만들어 쓰는 기준입니다. (리전: Seoul 권장)
 
-1. SQL Editor 에 `supabase/migrations/20261202000000_nunchi.sql` 을 통째로 붙여넣고 Run (여러 번 실행해도 안전)
-2. **Project Settings → Data API → Exposed schemas** 에 `nunchi` 추가 (앱이 이 스키마의 함수를 부를 수 있게)
-3. **Authentication → Sign In / Providers → Allow anonymous sign-ins** 켜기
-4. Project Settings → API 의 URL, anon key 를 `.env` 에
+1. SQL Editor 에 `supabase/migrations/20261202000000_init.sql` 을 통째로 붙여넣고 Run (여러 번 실행해도 안전)
+2. **Authentication → Sign In / Providers → Allow anonymous sign-ins** 켜기
+3. Project Settings → API 의 URL, anon key 를 `.env` 에
 
-### 다른 앱과 같은 프로젝트를 쓸 때 꼭 확인할 것
-
-익명 로그인은 **프로젝트 전체 설정**이고, 게임 사용자는 `auth.users` 에 들어가 `authenticated` 역할을 받습니다. 그래서:
-
-- 기존 앱의 RLS 정책 중 `to authenticated using (true)` 처럼 **로그인만 하면 허용**하는 정책이 있으면, 게임의 익명 사용자도 그 데이터를 읽거나 쓸 수 있습니다. 그런 테이블에는 아래 제한 정책을 추가하세요.
-
-  ```sql
-  create policy "익명 사용자 차단" on public.테이블이름
-    as restrictive to authenticated
-    using ((select (auth.jwt()->>'is_anonymous')::boolean) is not true);
-  ```
-- 기존 앱 회원 목록·통계에 익명 사용자가 섞입니다 (`auth.users.is_anonymous = true` 로 구분).
-- 무료 플랜 한도(DB 500MB, 월 활성 사용자 5만 명 등)를 두 앱이 나눠 씁니다.
-
-이 점들이 부담되면 **게임 전용 Supabase 프로젝트를 따로 만드는 것**이 가장 안전합니다 (무료 플랜도 프로젝트 2개까지 가능). 그 경우에도 SQL 과 앱 코드는 그대로 쓰면 됩니다.
+> 이 SQL 은 `public` 스키마 함수의 실행 권한을 정리하므로, 다른 앱과 같이 쓰는 프로젝트에는 실행하지 마세요.
 
 ## 로컬 개발
 

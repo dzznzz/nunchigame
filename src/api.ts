@@ -5,9 +5,7 @@ const url = import.meta.env.VITE_SUPABASE_URL as string;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 if (!url || !anonKey) throw new Error('VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 가 비어 있어요. .env 를 확인하세요.');
 
-// 게임 테이블과 함수는 전용 스키마 nunchi 에 있어요 (다른 앱과 같은 프로젝트를 써도 충돌 없음).
-export const sb = createClient<any, 'nunchi', any>(url, anonKey, {
-  db: { schema: 'nunchi' },
+export const sb = createClient(url, anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nunchi-auth' },
 });
 
